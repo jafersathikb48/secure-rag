@@ -4,7 +4,7 @@
 
 A document Q&A app that checks what the vector database sends back before using it. Text chunks are encrypted before they're stored, every chunk is tied to a Merkle proof, and each answer goes through five checks: who is asking, whether the chunks were changed, whether the right parts of the index were searched, whether they decrypt, and whether the answer matches its sources.
 
-Many teams hand vector storage to a cloud provider and then have to trust whatever it returns. I wanted to see how much of that trust can be replaced with cheap checks on the client side. Developed July to November 2026.
+Many teams hand vector storage to a cloud provider and then have to trust whatever it returns. I wanted to see how much of that trust can be replaced with cheap checks on the client side.
 
 <img src="docs/images/answer-with-checks.png" alt="Secure RAG answering a question, with the retrieved chunks and the five checks shown under the answer">
 
