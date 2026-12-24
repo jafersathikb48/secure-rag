@@ -11,11 +11,8 @@ class QueryMasker:
     sent toward the cloud-side search path. Runs as a discrete pipeline step
     between receiving the request and generating the query embedding.
 
-    NOTE: pattern set covers common PII shapes (email, SSN, phone, credit card).
-    Confirm with the team whether "mask" in the original design also meant
-    something else (e.g. embedding-level noise injection) — this module only
-    covers text-level redaction, which is the safer default and easiest to
-    extend if that's confirmed to be insufficient.
+    Covers common PII shapes (email, SSN, phone, credit card, IP address) in
+    the query text only.
     """
     _patterns: Dict[str, re.Pattern] = {
         "EMAIL": re.compile(r"[\w\.-]+@[\w\.-]+\.\w+"),

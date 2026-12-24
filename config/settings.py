@@ -48,6 +48,9 @@ class Settings(BaseSettings):
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     )
 
+    # Development only: accept requests without a session token (used by the older test scripts)
+    ALLOW_UNAUTHENTICATED_DEV: bool = False
+
     # Dynamic Boundary & Token Limits
     MAX_TOKENS_PER_CHUNK: int = 2048
     MAX_CHUNKS_PER_REQUEST: int = 50

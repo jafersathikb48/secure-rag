@@ -141,18 +141,24 @@ class AuthService:
                 conn.execute("ALTER TABLE users ADD COLUMN org_id TEXT DEFAULT 'default_org'")
             conn.commit()
 
-        # Seed pre-configured accounts
+        # Seed pre-configured accounts. Passwords come from the environment; an unset one is random.
+        admin_password = os.getenv("ADMIN_PASSWORD", "").strip()
+        if not admin_password:
+            admin_password = secrets.token_urlsafe(12)
+            if not cls.get_user_by_email("admin@local.rag"):
+                print(f"\n[Admin account] admin@local.rag / {admin_password}  (shown once; set ADMIN_PASSWORD to choose your own)\n", flush=True)
+        demo_password = os.getenv("DEMO_PASSWORD", "").strip() or secrets.token_urlsafe(24)
         default_accounts = [
             # Primary Global Admin
-            ("usr_admin_root", "admin", "admin@local.rag", "AdminPass2026!", "System Administrator", "default_org", "admin", "approved"),
+            ("usr_admin_root", "admin", "admin@local.rag", admin_password, "System Administrator", "default_org", "admin", "approved"),
             # Org Admins
-            ("admin_tech", "admin_tech", "admin_tech@local.rag", "AdminTech2026!", "Tech Admin", "org_enterprise_01", "admin", "approved"),
-            ("admin_finance", "admin_finance", "admin_finance@local.rag", "AdminFinance2026!", "Finance Admin", "org_finance_corp", "admin", "approved"),
-            ("admin_health", "admin_health", "admin_health@local.rag", "AdminHealth2026!", "Healthcare Admin", "org_healthcare_plus", "admin", "approved"),
+            ("admin_tech", "admin_tech", "admin_tech@local.rag", demo_password, "Tech Admin", "org_enterprise_01", "admin", "approved"),
+            ("admin_finance", "admin_finance", "admin_finance@local.rag", demo_password, "Finance Admin", "org_finance_corp", "admin", "approved"),
+            ("admin_health", "admin_health", "admin_health@local.rag", demo_password, "Healthcare Admin", "org_healthcare_plus", "admin", "approved"),
             # Pre-approved test identities
-            ("usr_admin_01", "usr_admin_01", "admin01@enterprise.local", "Admin01Pass!", "Lead Cloud Architect", "org_enterprise_01", "member", "approved"),
-            ("usr_finance_director", "usr_finance_director", "finance_dir@finance.local", "FinanceDirectorPass!", "Finance Director", "org_finance_corp", "member", "approved"),
-            ("usr_clinical_director", "usr_clinical_director", "clinical_dir@health.local", "ClinicalDirectorPass!", "Clinical Director", "org_healthcare_plus", "member", "approved"),
+            ("usr_admin_01", "usr_admin_01", "admin01@enterprise.local", demo_password, "Lead Cloud Architect", "org_enterprise_01", "member", "approved"),
+            ("usr_finance_director", "usr_finance_director", "finance_dir@finance.local", demo_password, "Finance Director", "org_finance_corp", "member", "approved"),
+            ("usr_clinical_director", "usr_clinical_director", "clinical_dir@health.local", demo_password, "Clinical Director", "org_healthcare_plus", "member", "approved"),
         ]
 
         now = time.time()
@@ -190,7 +196,7 @@ class AuthService:
 
         # Check environment-configured admin
         env_admin_email = os.getenv("ADMIN_EMAIL", "admin@local.rag").strip().lower()
-        env_admin_pwd = os.getenv("ADMIN_PASSWORD", "AdminPass2026!").strip()
+        env_admin_pwd = admin_password
         if env_admin_email and env_admin_pwd:
             adm = cls.get_user_by_email(env_admin_email)
             if not adm:
@@ -708,9 +714,9 @@ class AuthService:
         c_user_org = canonicalize_org(user["org_id"])
 
         # 1. Organization tenant check:
-        # If user is in default_org (unclassified / universal workspace), access is permitted because the user has not been restricted to a specific tenant.
-        # Strict cross-tenant isolation is enforced when a user is explicitly classified into a specific org (e.g. org_finance_corp cannot access org_enterprise_01).
-        if c_user_org == "default_org" or (user.get("role") == "admin" and c_user_org == "default_org"):
+        # Members may read their own organisation only, including members of default_org.
+        # Only platform administrators (role 'admin' in default_org) may read every tenant.
+        if user.get("role") == "admin" and c_user_org == "default_org":
             pass
         elif c_user_org != c_target_org:
             return False, f"Cross-tenant isolation block: User belongs to '{c_user_org}', cannot access '{c_target_org}'."

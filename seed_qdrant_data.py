@@ -2,6 +2,7 @@
 Seed Qdrant collection with enterprise sample documents.
 Requires running API server on http://127.0.0.1:8000.
 """
+import os
 import sys
 import time
 import requests
@@ -11,6 +12,17 @@ if sys.platform == "win32":
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
+def admin_headers():
+    """Sign in as the platform administrator, who may add documents to every organization."""
+    password = os.environ.get("ADMIN_PASSWORD", "")
+    if not password:
+        sys.exit("Set ADMIN_PASSWORD to the administrator password first.")
+    res = requests.post("http://127.0.0.1:8000/api/v1/admin/login", json={"email": "admin@local.rag", "password": password}, timeout=30)
+    if res.status_code != 200:
+        sys.exit(f"Sign-in failed: {res.text}")
+    return {"Authorization": f"Bearer {res.json()['token']}"}
+
 
 SAMPLE_DOCUMENTS = [
     {
@@ -106,6 +118,7 @@ SAMPLE_DOCUMENTS = [
 ]
 
 def seed_qdrant():
+    headers = admin_headers()
     print("=" * 80)
     print("POPULATING QDRANT WITH REALISTIC ENTERPRISE SAMPLE DOCUMENTS")
     print("=" * 80)
@@ -127,7 +140,7 @@ def seed_qdrant():
 
         try:
             t0 = time.perf_counter()
-            res = requests.post(api_url, json=payload, timeout=60)
+            res = requests.post(api_url, json=payload, headers=headers, timeout=60)
             elapsed = (time.perf_counter() - t0) * 1000
 
             if res.status_code == 200:

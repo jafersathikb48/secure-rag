@@ -108,6 +108,7 @@ class QdrantRepository:
         collection_name = self.get_collection_name(org_id)
         try:
             self.client.delete_collection(collection_name)
+            self._forget(collection_name)
             logger.info(f"Deleted Qdrant collection '{collection_name}'")
             return True
         except Exception as e:
@@ -156,11 +157,32 @@ class QdrantRepository:
                     )
                 ),
             )
+            self._forget(collection_name, doc_id)
             logger.info(f"Deleted document '{doc_id}' from '{collection_name}'")
             return 1
         except Exception as e:
             logger.warning(f"Error deleting document '{doc_id}' from '{collection_name}': {e}")
             return 0
+
+    @staticmethod
+    def _forget(collection_name: str, doc_id: Optional[str] = None) -> None:
+        """Drop the client-held roots of deleted data."""
+        from verification.trusted_store import TrustedStore
+        TrustedStore.remove(collection_name, doc_id)
+
+    def delete_user_document(self, org_id: str, user_id: str, doc_id: str) -> None:
+        """Delete the points of one user's document before it is ingested again."""
+        collection_name = self.get_collection_name(org_id)
+        if not any(c.name == collection_name for c in self.client.get_collections().collections):
+            return
+        match = [
+            rest_models.FieldCondition(key=k, match=rest_models.MatchValue(value=v))
+            for k, v in (("user_id", user_id), ("doc_id", doc_id))
+        ]
+        self.client.delete(
+            collection_name=collection_name,
+            points_selector=rest_models.FilterSelector(filter=rest_models.Filter(must=match)),
+        )
 
     def _create_payload_indexes(self, collection_name: str) -> None:
         """Index metadata fields in Qdrant for optimized filtering."""
@@ -587,6 +609,7 @@ class QdrantRepository:
         collection_name = self.get_collection_name(org_id)
         try:
             self.client.delete_collection(collection_name=collection_name)
+            self._forget(collection_name)
             logger.info(f"Deleted collection '{collection_name}'")
             return True
         except Exception as e:

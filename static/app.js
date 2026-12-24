@@ -1,3 +1,13 @@
+// Send the session token with every API call
+const plainFetch = window.fetch.bind(window);
+window.fetch = (url, options = {}) => {
+  const token = localStorage.getItem('token') || localStorage.getItem('rag_user_token');
+  if (!token || typeof url !== 'string' || !url.startsWith('/api/')) return plainFetch(url, options);
+  const headers = new Headers(options.headers || {});
+  if (!headers.get('Authorization')) headers.set('Authorization', 'Bearer ' + token);
+  return plainFetch(url, { ...options, headers });
+};
+
 // Strict Session & RBAC Enforcement Gate
 const sessionStr = localStorage.getItem('rag_session') || localStorage.getItem('rag_verifier_session');
 if (!sessionStr) {
@@ -541,7 +551,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   btnFillAdminDemo?.addEventListener('click', () => {
     if (loginEmail) loginEmail.value = 'admin@local.rag';
-    if (loginPassword) loginPassword.value = 'AdminPass2026!';
     if (loginFeedback) loginFeedback.style.display = 'none';
     loginPassword?.focus();
   });
@@ -628,10 +637,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!pendingVerificationEmail) return;
     try {
       btnResendOtp.textContent = 'Resending...';
-      const res = await fetch('/api/v1/auth/register', {
+      const res = await fetch('/api/v1/auth/resend-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: pendingVerificationEmail, password: 'RenewOtpTempPass2026!' })
+        body: JSON.stringify({ email: pendingVerificationEmail })
       });
       const data = await res.json();
       if (otpFeedback) {
@@ -659,10 +668,8 @@ document.addEventListener('DOMContentLoaded', () => {
     btnCheckApprovalStatus.disabled = true;
     btnCheckApprovalStatus.textContent = 'Checking Status...';
     try {
-      const res = await fetch('/api/v1/auth/users');
-      const data = await res.json();
-      const users = data.users || [];
-      const user = users.find(u => (u.email && u.email.toLowerCase() === pendingVerificationEmail.toLowerCase()) || u.username === pendingVerificationEmail);
+      const res = await fetch(`/api/v1/auth/status?email=${encodeURIComponent(pendingVerificationEmail)}`);
+      const user = res.ok ? (await res.json()).user : null;
       if (user && user.status === 'approved') {
         alert('🎉 Your account has been approved by the Administrator! Please sign in now.');
         activateAuthTab('login');
@@ -1607,7 +1614,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnRunIngest) {
     btnRunIngest.addEventListener('click', async () => {
       let docId = $('ingest-doc-id').value.trim();
-      const userId = $('ingest-user-id').value.trim() || 'usr_admin';
+      const userId = (currentSession && (currentSession.user_id || currentSession.username)) || $('ingest-user-id').value.trim();
       const orgId = $('ingest-org-id').value.trim() || (orgIdInput ? orgIdInput.value.trim() : '') || 'default_org';
       ingestBtnText.textContent = 'Encrypting & Indexing...';
       btnRunIngest.disabled = true;

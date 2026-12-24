@@ -17,4 +17,8 @@ langchain-ollama
 flashrank
 httpx
 scipy
-pyjwt
+pyjwt
+groq
+python-dotenv
+requests
+matplotlib

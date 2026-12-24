@@ -29,6 +29,7 @@ from database.schemas import ChunkMetadata, EncryptedChunkRecord
 from mmr.cloud_mmr import CloudMMR
 from mmr.user_mmr import UserMMR
 from verification.boundary_validation import IVFBoundaryValidator
+from verification.trusted_store import TrustedStore
 
 logger = logging.getLogger("DocumentIngestionEngine")
 
@@ -216,7 +217,10 @@ class DocumentIngestionEngine:
         """
         doc_content_hash = sha256_hex(text)
         cache_key = (org_id, doc_id, doc_content_hash)
-        if cache_key in cls._INGESTION_CACHE:
+        repo = qdrant_repo or QdrantRepository()
+        collection = repo.get_collection_name(org_id)
+        # Skip only when the client still holds the root for this document (it may have been deleted since)
+        if cache_key in cls._INGESTION_CACHE and (user_id, doc_id) in TrustedStore.documents(collection):
             cached_res = dict(cls._INGESTION_CACHE[cache_key])
             cached_res["message"] = f"Document '{doc_id}' content unchanged. Incremental indexing skipped redundant processing."
             cached_res["incremental_hit"] = True
@@ -224,7 +228,6 @@ class DocumentIngestionEngine:
 
         settings = get_settings()
         key = encryption_key or settings.DEFAULT_ENCRYPTION_KEY
-        repo = qdrant_repo or QdrantRepository()
 
         # Step 1: Chunking
         raw_chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap)
@@ -291,7 +294,12 @@ class DocumentIngestionEngine:
             })
 
         # Step 6: Ingest into Qdrant Vector Storage
+        # Replace earlier points of the same document, then record the client-held root, count and cells
+        repo.delete_user_document(org_id, user_id, doc_id)
         upserted_count = repo.upsert_chunks(org_id=org_id, chunks=chunk_records)
+        TrustedStore.record(
+            collection, user_id, doc_id, cloud_mmr.cloud_root, [r.cluster_id for r in chunk_records]
+        )
 
         logger.info(
             f"Successfully ingested document '{doc_id}' ({upserted_count} chunks) for user '{user_id}' in org '{org_id}'."

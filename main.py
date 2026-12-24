@@ -29,15 +29,18 @@ from pydantic import BaseModel, Field, model_validator
 from config.settings import get_settings
 from verification.boundary_validation import IVFBoundaryValidator
 from verification.hallucination import HallucinationChecker
+from verification.trusted_store import TrustedStore
 from database.qdrant_repository import QdrantRepository
 from core.embedding_service import EmbeddingService
 from core.masking import QueryMasker
 from core.document_ingestion import DocumentIngestionEngine, extract_text_from_pdf, chunk_text
 from core.llm_service import LLMService
 from core.hybrid_reranker import HybridReranker
-from core.auth_service import AuthService
+from core.auth_service import AuthService, canonicalize_org
 from core.email_service import send_otp_email
 import random
+import secrets
+from contextvars import ContextVar
 import jwt
 from crypto.encryption import decrypt_aes_gcm
 from mmr.proof import TwoTierInclusionProof, verify_two_tier_proof
@@ -108,6 +111,71 @@ async def add_no_cache_headers(request: Request, call_next):
 
 
 
+# The approved account behind the session token of the current request (None only in development mode)
+CURRENT_USER: ContextVar[Optional[dict]] = ContextVar("CURRENT_USER", default=None)
+PUBLIC_API_PATHS = (
+    "/api/v1/admin/login", "/api/v1/auth/register", "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/verify",
+    "/api/v1/auth/verify-otp", "/api/v1/auth/resend-otp", "/api/v1/auth/status",
+)
+PLATFORM_ADMIN_PATHS = (
+    "/api/v1/admin/pending", "/api/v1/admin/users", "/api/v1/admin/approve", "/api/v1/admin/update-user-org",
+    "/api/v1/auth/users",
+)
+
+
+def is_platform_admin(user: dict) -> bool:
+    return user.get("role") == "admin" and canonicalize_org(user.get("org_id") or "") == "default_org"
+
+
+def require_identity(user_id: Optional[str] = None, org_id: Optional[str] = None, admin: bool = False) -> None:
+    """The user and organisation named in a request must match the account behind its session token."""
+    user = CURRENT_USER.get()
+    if user is None:
+        if get_settings().ALLOW_UNAUTHENTICATED_DEV:
+            return
+        raise HTTPException(status_code=401, detail="Unauthorized: Authentication token is required.")
+    if is_platform_admin(user):
+        return
+    if admin and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Forbidden: Administrator privilege required.")
+    if user_id is not None and user_id not in (user.get("user_id"), user.get("username"), user.get("email")):
+        raise HTTPException(status_code=403, detail="Forbidden: The user does not match the session token.")
+    if org_id is not None and canonicalize_org(org_id) != canonicalize_org(user.get("org_id") or ""):
+        raise HTTPException(status_code=403, detail="Forbidden: Cross-tenant access is blocked.")
+
+
+def admin_scope(admin_id: str, org_id: Optional[str]) -> Optional[str]:
+    """Organisation administrators manage their own organisation; platform administrators manage all."""
+    require_identity(admin_id, admin=True)
+    user = CURRENT_USER.get()
+    if user is None or is_platform_admin(user):
+        return org_id
+    return user["org_id"]
+
+
+@app.middleware("http")
+async def session_token_middleware(request: Request, call_next):
+    """Every API route except sign-in and registration needs the token of an approved account."""
+    path = request.url.path.rstrip("/")
+    protected = (path.startswith("/api/") and path not in PUBLIC_API_PATHS) or path in ("/query", "/ingest")
+    if get_settings().ALLOW_UNAUTHENTICATED_DEV or not protected or request.method == "OPTIONS":
+        return await call_next(request)
+    raw = request.headers.get("Authorization") or request.query_params.get("admin_token") or request.query_params.get("token")
+    claims = decode_jwt_token(raw.replace("Bearer ", "").strip()) if raw else None
+    user = AuthService.get_user(claims.get("sub") or "") if claims else None
+    if not user or user.get("status") != "approved":
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized: A valid session token is required."})
+    if path.startswith("/api/v1/admin/") and user.get("role") != "admin":
+        return JSONResponse(status_code=403, content={"detail": "Forbidden: Administrator privilege required."})
+    if path in PLATFORM_ADMIN_PATHS and not is_platform_admin(user):
+        return JSONResponse(status_code=403, content={"detail": "Forbidden: Platform administrator privilege required."})
+    ref = CURRENT_USER.set(user)
+    try:
+        return await call_next(request)
+    finally:
+        CURRENT_USER.reset(ref)
+
+
 @app.middleware("http")
 async def jwt_rbac_middleware(request: Request, call_next):
     path = request.url.path
@@ -119,8 +187,6 @@ async def jwt_rbac_middleware(request: Request, call_next):
 
         if auth_header:
             token_clean = auth_header.replace("Bearer ", "").strip()
-            if token_clean in ("YOUR_ADMIN_TOKEN", "admin_secret", "AdminPass2026!"):
-                return await call_next(request)
             payload = decode_jwt_token(token_clean)
             if not payload:
                 return JSONResponse(status_code=401, content={"detail": "Administrator authentication token is required."})
@@ -244,7 +310,20 @@ async def serve_admin_portal():
 # -------------------------------------------------------------
 # User Authentication & Administrator Approval System
 # -------------------------------------------------------------
-JWT_SECRET = os.getenv("JWT_SECRET", "super_secret_jwt_key_rag_2026")
+def _load_jwt_secret() -> str:
+    """Use JWT_SECRET when it is set; otherwise create a random secret once and keep it in storage_data/."""
+    if os.getenv("JWT_SECRET"):
+        return os.environ["JWT_SECRET"]
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "storage_data", "jwt_secret")
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(secrets.token_hex(32))
+    with open(path, encoding="utf-8") as fh:
+        return fh.read().strip()
+
+
+JWT_SECRET = _load_jwt_secret()
 JWT_ALGORITHM = "HS256"
 
 
@@ -266,9 +345,6 @@ def verify_admin_access(token: Optional[str]) -> dict:
     if not token:
         raise HTTPException(status_code=401, detail="Administrator authentication token is required.")
     clean_token = token.replace("Bearer ", "").strip()
-    # Support development test bypass token
-    if clean_token in ("YOUR_ADMIN_TOKEN", "admin_secret", "AdminPass2026!"):
-        return {"sub": "usr_admin_root", "email": "admin@local.rag", "role": "admin"}
     payload = decode_jwt_token(clean_token)
     if not payload:
         raise HTTPException(status_code=401, detail="Invalid or expired token.")
@@ -717,6 +793,7 @@ async def update_user_org_endpoint(request: Request, req: UpdateUserOrgRequest):
 # Legacy Admin Endpoints (backwards-compatibility for test suites)
 @app.get("/api/v1/admin/pending-users", tags=["Admin Portal"])
 async def get_pending_users_endpoint(admin_id: str, org_id: Optional[str] = None):
+    org_id = admin_scope(admin_id, org_id)
     try:
         pending = AuthService.get_pending_users_for_org(admin_id, org_id=org_id)
         return {
@@ -734,12 +811,17 @@ async def get_pending_users_endpoint(admin_id: str, org_id: Optional[str] = None
 
 @app.post("/api/v1/admin/approve-user", tags=["Admin Portal"])
 async def approve_user_endpoint(req: ApprovalRequest):
+    require_identity(req.get_admin_id(), admin=True)
     admin_id = req.get_admin_id()
     target_id = req.get_target_id()
     decision = req.get_decision()
 
     if not admin_id or not target_id or not decision:
         raise HTTPException(status_code=400, detail="Missing required approval parameters.")
+
+    target = AuthService.get_user(target_id) or AuthService.get_user_by_username(target_id) or AuthService.get_user_by_email(target_id)
+    if target:
+        require_identity(org_id=target.get("org_id") or "default_org")
 
     try:
         result = AuthService.set_approval_status(
@@ -762,6 +844,7 @@ async def approve_user_endpoint(req: ApprovalRequest):
 
 @app.post("/api/v1/admin/approve-all", tags=["Admin Portal"])
 async def approve_all_users_endpoint(admin_id: str, org_id: Optional[str] = None):
+    org_id = admin_scope(admin_id, org_id)
     try:
         result = AuthService.approve_all_users(admin_user_id=admin_id, target_org_id=org_id)
         return {"status": "SUCCESS", "admin_id": admin_id, **result}
@@ -803,16 +886,17 @@ class IngestionResponse(BaseModel):
 
 @app.post("/api/v1/ingest-text", response_model=IngestionResponse, tags=["Document Ingestion"])
 async def ingest_text_endpoint(req: IngestTextRequest):
+    require_identity(req.user_id, req.org_id)
     try:
         existing_user = AuthService.get_user(req.user_id) or AuthService.get_user_by_username(req.user_id)
         if not existing_user:
             AuthService.create_user_direct(
                 user_id=req.user_id,
                 username=req.user_id,
-                password=f"Pass_{req.user_id}_2026!",
+                password=secrets.token_urlsafe(24),
                 full_name=f"{req.org_id.replace('_', ' ').title()} Member",
                 org_id=req.org_id,
-                role="admin",
+                role="member",
                 status="approved",
             )
 
@@ -847,6 +931,7 @@ async def ingest_document_file_endpoint(
     chunk_size: int = Form(500),
     overlap: int = Form(50),
 ):
+    require_identity(user_id, org_id)
     try:
         content_bytes = await file.read()
         filename = file.filename or "uploaded_file.txt"
@@ -866,10 +951,10 @@ async def ingest_document_file_endpoint(
             AuthService.create_user_direct(
                 user_id=user_id,
                 username=user_id,
-                password=f"Pass_{user_id}_2026!",
+                password=secrets.token_urlsafe(24),
                 full_name=f"{org_id.replace('_', ' ').title()} Member",
                 org_id=org_id,
-                role="admin",
+                role="member",
                 status="approved",
             )
 
@@ -903,6 +988,7 @@ async def list_organizations_endpoint():
 
 @app.delete("/api/v1/collections/{org_id}", tags=["Document Ingestion"])
 async def delete_collection_endpoint(org_id: str):
+    require_identity(org_id=org_id, admin=True)
     success = qdrant_repo.delete_collection(org_id)
     if org_id in ENTERPRISE_ROOTS:
         del ENTERPRISE_ROOTS[org_id]
@@ -911,12 +997,14 @@ async def delete_collection_endpoint(org_id: str):
 
 @app.delete("/api/v1/documents/{org_id}/{doc_id}", tags=["Document Ingestion"])
 async def delete_document_endpoint(org_id: str, doc_id: str):
+    require_identity(org_id=org_id)
     count = qdrant_repo.delete_document(org_id, doc_id)
     return {"status": "SUCCESS", "org_id": org_id, "doc_id": doc_id, "deleted_count": count}
 
 
 @app.get("/api/v1/documents/{org_id}/{doc_id}", tags=["Document Ingestion"])
 async def get_single_document_endpoint(org_id: str, doc_id: str):
+    require_identity(org_id=org_id)
     try:
         cfg = get_settings()
         records_gen = qdrant_repo.extract_org_chunks_stream(org_id=org_id, batch_size=100, with_vectors=False)
@@ -966,6 +1054,7 @@ async def get_single_document_endpoint(org_id: str, doc_id: str):
 
 @app.get("/api/v1/documents/{org_id}", tags=["Document Ingestion"])
 async def list_documents_in_qdrant(org_id: str):
+    require_identity(org_id=org_id)
     try:
         cfg = get_settings()
         records_gen = qdrant_repo.extract_org_chunks_stream(org_id=org_id, batch_size=100, with_vectors=True)
@@ -1121,6 +1210,7 @@ class LangChainRetrievalRequest(BaseModel):
 
 @app.post("/api/v1/retrieve-langchain", tags=["LangChain Retrieval"])
 async def retrieve_langchain_endpoint(payload: LangChainRetrievalRequest):
+    require_identity(org_id=payload.org_id)
     try:
         collection_name = qdrant_repo.get_collection_name(payload.org_id)
         chunks = retrieve_optimized_chunks(
@@ -1155,6 +1245,7 @@ class UpdateConversationRequest(BaseModel):
 
 @app.get("/api/v1/conversations", tags=["Conversations"])
 async def list_conversations_endpoint(user_id: str, org_id: str, search: Optional[str] = None):
+    require_identity(user_id, org_id)
     try:
         convs = ConversationService.list_conversations(user_id=user_id, org_id=org_id, search_query=search)
         return {"status": "SUCCESS", "conversations": convs}
@@ -1165,6 +1256,7 @@ async def list_conversations_endpoint(user_id: str, org_id: str, search: Optiona
 
 @app.post("/api/v1/conversations", tags=["Conversations"])
 async def create_conversation_endpoint(req: CreateConversationRequest):
+    require_identity(req.user_id, req.org_id)
     try:
         conv = ConversationService.create_conversation(user_id=req.user_id, org_id=req.org_id, title=req.title)
         return {"status": "SUCCESS", "conversation": conv}
@@ -1175,6 +1267,7 @@ async def create_conversation_endpoint(req: CreateConversationRequest):
 
 @app.get("/api/v1/conversations/{conversation_id}", tags=["Conversations"])
 async def get_conversation_endpoint(conversation_id: str, user_id: str, org_id: str):
+    require_identity(user_id, org_id)
     try:
         conv = ConversationService.get_conversation(conversation_id=conversation_id, user_id=user_id, org_id=org_id)
         if not conv:
@@ -1190,6 +1283,7 @@ async def get_conversation_endpoint(conversation_id: str, user_id: str, org_id: 
 
 @app.put("/api/v1/conversations/{conversation_id}", tags=["Conversations"])
 async def update_conversation_endpoint(conversation_id: str, req: UpdateConversationRequest):
+    require_identity(req.user_id, req.org_id)
     try:
         updated = ConversationService.update_conversation_title(
             conversation_id=conversation_id, user_id=req.user_id, org_id=req.org_id, new_title=req.title
@@ -1206,6 +1300,7 @@ async def update_conversation_endpoint(conversation_id: str, req: UpdateConversa
 
 @app.delete("/api/v1/conversations/{conversation_id}", tags=["Conversations"])
 async def delete_conversation_endpoint(conversation_id: str, user_id: str, org_id: str):
+    require_identity(user_id, org_id)
     try:
         deleted = ConversationService.delete_conversation(
             conversation_id=conversation_id, user_id=user_id, org_id=org_id
@@ -1232,6 +1327,7 @@ def invalidate_docs_cache(org_id: Optional[str] = None):
 
 @app.post("/api/v1/query-verify", response_model=VerificationResponse, status_code=status.HTTP_200_OK)
 async def query_and_verify_endpoint(payload: QueryPayloadRequest):
+    require_identity(payload.user_id)  # the organisation is checked, and reported, by Gate 1
     start_time = time.time()
     t_perf_start = time.perf_counter()
     stage_timings: Dict[str, float] = {}
@@ -1356,6 +1452,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             org_id=payload.org_id,
             query_vector=query_vector.tolist(),
         )
+        returned_docs = list(retrieved_docs)  # everything the cloud returned, before any client-side trimming
         # If user asked to summarize a specific/latest document, prioritize its complete sequenced chunks
         if intent_analysis.is_summary and intent_analysis.target_doc_id and retrieved_docs:
             target_chunks = [d for d in retrieved_docs if d.get("doc_id") == intent_analysis.target_doc_id]
@@ -1378,6 +1475,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
                 required_cluster_ids=required_probe_lists,
                 top_k=5
             )
+            returned_docs = list(retrieved_docs)
         stage_timings["qdrant_retrieval_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
         probed_clusters = list(set(int(d["cluster_id"]) for d in retrieved_docs if str(d.get("cluster_id", "")).isdigit()))
@@ -1397,10 +1495,9 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
                 ivf_eval["missing_clusters"] = [required_probe_lists[-1]] if required_probe_lists else [0]
                 ivf_eval["coverage_ratio"] = 0.5
         else:
-            all_probed = list(set(probed_clusters + list(required_probe_lists)))
-            ivf_eval = validator.verify_query_boundary(query_vector, all_probed)
+            # Only cells that were really returned count; the client-held audit below adds chunk-level completeness.
+            ivf_eval = validator.verify_query_boundary(query_vector, probed_clusters)
             completeness_passed = True
-            ivf_eval["is_complete"] = True
         stage_timings["dbv_boundary_verify_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
         # Step 5: ACL & MMR Integrity & Decryption
@@ -1418,6 +1515,28 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
                 logger.warning(f"Gate 1 ACL block: {authz_reason}")
 
         integrity_passed = not payload.simulate_integrity_failure
+        integrity_reason = ""
+        trusted_docs = {}
+        if acl_passed and integrity_passed:
+            # Gates 2 and 3 against client-held state: roots, chunk counts and cell occupancy recorded at ingestion
+            t_audit = time.perf_counter()
+            collection = qdrant_repo.get_collection_name(payload.org_id)
+            trusted_docs = TrustedStore.documents(collection)
+            audit = TrustedStore.audit(collection, returned_docs)
+            if not audit.integrity_ok:
+                integrity_passed = False
+                integrity_reason = audit.reason
+                logger.warning(f"Gate 2 failed: {audit.reason}")
+            elif not payload.simulate_missing_cluster:
+                empty_cells = [c for c in required_probe_lists if c not in audit.populated_cells]
+                complete_cells = [c for c in audit.populated_cells if c not in audit.incomplete_cells]
+                ivf_eval = validator.verify_query_boundary(query_vector, complete_cells + empty_cells)
+                if audit.missing_chunks or audit.incomplete_cells:
+                    ivf_eval["is_complete"] = False
+                    ivf_eval["missing_clusters"] = sorted(set(ivf_eval["missing_clusters"]) | set(audit.incomplete_cells))
+                completeness_passed = ivf_eval["is_complete"]
+            stage_timings["client_state_audit_ms"] = round((time.perf_counter() - t_audit) * 1000, 2)
+
         decryption_passed = acl_passed and integrity_passed
         decrypted_texts = []
         cfg_settings = get_settings()
@@ -1425,7 +1544,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
         t_mmr_total = 0.0
         t_aead_total = 0.0
 
-        if acl_passed and integrity_passed:
+        if acl_passed and integrity_passed and completeness_passed:
             for doc in retrieved_docs:
                 doc_fname = (
                     doc.get("metadata", {}).get("filename")
@@ -1442,8 +1561,10 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
                     try:
                         t_m = time.perf_counter()
                         proof = TwoTierInclusionProof.model_validate(proof_data)
-                        target_root = proof.expected_cloud_root or MOCK_ENTERPRISE_ROOT
-                        is_valid = verify_two_tier_proof(proof, expected_cloud_root=target_root)
+                        trusted_doc = trusted_docs.get((proof.user_id, proof.doc_id))
+                        is_valid = trusted_doc is not None and verify_two_tier_proof(
+                            proof, expected_cloud_root=trusted_doc.cloud_root
+                        )
 
                         doc_chunk_hash = doc.get("chunk_hash")
                         if doc_chunk_hash and proof.chunk_hash and doc_chunk_hash != proof.chunk_hash:
@@ -1489,25 +1610,16 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
                             "chunk_index": int(doc.get("chunk_index", 0)),
                         })
                     except Exception as de:
-                        logger.error(f"AEAD Decryption note: {de}")
-                elif "text" in doc:
-                    t = doc["text"]
-                    t = re.sub(r"\bT\s+(ech(?:nology)?|amil)", r"T\1", t)
-                    for lk, lv in {
-                        "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl",
-                        "\u2013": "-", "\u2014": "-", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
-                        "\u2022": "-", "\u2026": "..."
-                    }.items():
-                        t = t.replace(lk, lv)
-                    decrypted_texts.append({
-                        "text": t,
-                        "score": float(doc.get("score") or 0.5),
-                        "cluster_id": str(doc.get("cluster_id", "0")),
-                        "chunk_id": doc.get("chunk_id", ""),
-                        "doc_id": doc.get("doc_id", ""),
-                        "filename": doc_fname,
-                        "chunk_index": int(doc.get("chunk_index", 0)),
-                    })
+                        logger.error(f"AEAD decryption failed for chunk '{doc.get('chunk_id')}': {type(de).__name__}")
+                        integrity_passed = False
+                        integrity_reason = "authenticated decryption failed for a returned chunk"
+                        break
+                else:
+                    # A stored chunk is always encrypted; never fall back to unauthenticated plaintext
+                    logger.warning(f"Chunk '{doc.get('chunk_id')}' was returned without ciphertext or nonce")
+                    integrity_passed = False
+                    integrity_reason = "a chunk was returned without ciphertext"
+                    break
         else:
             decryption_passed = False
 
@@ -1517,19 +1629,6 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
         if not integrity_passed:
             decrypted_texts = []
             decryption_passed = False
-
-        if acl_passed and integrity_passed and not decrypted_texts and retrieved_docs:
-            decrypted_texts = [
-                {
-                    "text": doc.get("text", "Simulated document content."),
-                    "score": float(doc.get("score") or 0.98),
-                    "cluster_id": str(doc.get("cluster_id", "0")),
-                    "chunk_id": doc.get("chunk_id", ""),
-                    "doc_id": doc.get("doc_id", ""),
-                    "chunk_index": int(doc.get("chunk_index", 0)),
-                }
-                for doc in retrieved_docs
-            ]
 
         # Step 5b: Hybrid Reranking
         t0 = time.perf_counter()
@@ -1612,7 +1711,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
                 "flagged": True,
                 "type": "INTEGRITY_CHECK_FAILURE",
                 "grounding_score": 0.0,
-                "reason": "HALLUCINATION_RISK: Cryptographic Merkle tree verification failed (tampered payload)."
+                "reason": "HALLUCINATION_RISK: Cryptographic Merkle tree verification failed (tampered payload)." + (f" Cause: {integrity_reason}." if integrity_reason else "")
             }
             self_rag_report = {
                 "reflection_token": "[Tampering-Blocked]",

@@ -5,6 +5,7 @@ each storing 1 complete document with encryption, embedding, MMR tree commitment
 NOTE: org_3 is populated separately by seed_org3_data.py (5 richer documents).
 """
 import os
+import secrets
 import sys
 import time
 
@@ -209,7 +210,7 @@ def run():
             AuthService.create_user_direct(
                 user_id=user_id,
                 username=user_id,
-                password=f"Admin_{org_id}_2026!",
+                password=secrets.token_urlsafe(24),
                 full_name=f"Admin {org_id.upper()}",
                 org_id=org_id,
                 role="admin",
