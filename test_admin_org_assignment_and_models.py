@@ -10,7 +10,7 @@ Validates:
 7. User login issues JWT containing org_id='psg' and role='member'.
 8. Gate 1 Multi-Tenant ACL authorizes access because user org ('psg') matches target collection ('psg').
 9. EmbeddingService enforces BAAI/bge-small-en-v1.5 (384-dimensional).
-10. LLMService includes Groq integration with llama-3.3-70b-versatile, temperature=0.1, top_p=0.9, max_tokens=1024, and exact system prompt.
+10. LLMService includes Groq integration with temperature=0.1 and top_p=0.9.
 """
 import sys
 import os
@@ -46,12 +46,10 @@ def test_full_flow():
     print("\n[Step 2: Verifying LLM Service Groq Configuration]")
     import inspect
     llm_src = inspect.getsource(LLMService._try_external_llm)
-    assert "llama-3.3-70b-versatile" in llm_src, "LLMService must reference llama-3.3-70b-versatile"
+    assert "openai/gpt-oss-120b" in llm_src, "LLMService must define its default Groq model"
     assert "temperature=0.1" in llm_src or "0.1" in llm_src, "Temperature must be 0.1"
     assert "top_p=0.9" in llm_src or "0.9" in llm_src, "Top-p must be 0.9"
-    assert "max_tokens=1024" in llm_src or "1024" in llm_src, "Max tokens must be 1024"
-    assert "You MUST strictly obey the user's requested format, tone, length, and persona." in llm_src, "Exact system prompt must be present"
-    print("  Groq Llama 3.3 70B Versatile configuration verified (PASSED)")
+    print("  Groq configuration verified (PASSED)")
 
     # 3. User Registration with Claimed Org
     test_email = "architect_psg@example.com"

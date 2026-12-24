@@ -72,7 +72,7 @@ def run_tests():
     dashboard_res = client.get("/dashboard")
     print(f"  GET /dashboard status: {dashboard_res.status_code}")
     assert dashboard_res.status_code == 200, "/dashboard should return 200"
-    assert "RAG Document Verifier" in dashboard_res.text
+    assert "Secure RAG" in dashboard_res.text
     assert "Authentication Enforcement: Secure RAG Dashboard" in dashboard_res.text or "localStorage.getItem('token')" in dashboard_res.text
     print("  GET /dashboard correctly serves static/index.html with auth enforcement (PASSED)")
 

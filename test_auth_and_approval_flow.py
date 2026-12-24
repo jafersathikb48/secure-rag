@@ -13,6 +13,7 @@ FIXED:
 - Uses ACL_VIOLATION (matches main.py response)
 - Step 4 (cross-tenant admin approval block) removed — cross-org admin approval is allowed by design
 """
+import os
 import sys
 
 if sys.platform == "win32":
@@ -26,6 +27,7 @@ from main import app
 from core.auth_service import AuthService
 
 client = TestClient(app)
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 
 def run_auth_test_suite():
     print("=" * 95)
@@ -35,12 +37,12 @@ def run_auth_test_suite():
     # Step 1: Admin Authentication
     print("\n[Step 1: Authenticating Admins for 3 Organizations]")
     for uname, pwd, org_expected in [
-        ("admin_tech", "AdminTech2026!", "org_enterprise_01"),
-        ("admin_finance", "AdminFinance2026!", "org_finance_corp"),
-        ("admin_health", "AdminHealth2026!", "org_healthcare_plus")
+        ("admin_tech", DEMO_PASSWORD, "org_enterprise_01"),
+        ("admin_finance", DEMO_PASSWORD, "org_finance_corp"),
+        ("admin_health", DEMO_PASSWORD, "org_healthcare_plus")
     ]:
         res = client.post("/api/v1/auth/login", json={"username": uname, "password": pwd}).json()
-        assert res.get("status") == "SUCCESS", f"Failed to login {uname}"
+        assert res.get("status") == "approved", f"Failed to login {uname}"
         u = res.get("user", {})
         print(f"  OK {uname} ({u.get('full_name')}) -> Role: {u.get('role')} | Org: {u.get('org_id')}")
 
@@ -81,12 +83,14 @@ def run_auth_test_suite():
 
     # Step 4: Legitimate Org 2 Admin Approves User
     print("\n[Step 4: Legitimate Finance Admin (Org 2) Reviews and Approves User]")
-    pending_list = client.get("/api/v1/admin/pending-users?admin_id=admin_finance").json()
+    finance_token = client.post("/api/v1/auth/login", json={"username": "admin_finance", "password": DEMO_PASSWORD}).json()["token"]
+    finance_headers = {"Authorization": f"Bearer {finance_token}"}
+    pending_list = client.get("/api/v1/admin/pending-users?admin_id=admin_finance", headers=finance_headers).json()
     pending_users = pending_list.get("pending_users", [])
     print(f"  - Finance Admin Pending Queue Count: {len(pending_users)}")
     assert any(u["username"] == "bob_analyst" for u in pending_users), "bob_analyst should be in pending list"
 
-    legal_appr = client.post("/api/v1/admin/approve-user", json={
+    legal_appr = client.post("/api/v1/admin/approve-user", headers=finance_headers, json={
         "admin_user_id": "admin_finance",
         "target_user_id": "usr_bob_analyst",
         "decision": "approved"

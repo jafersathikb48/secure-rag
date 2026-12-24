@@ -1,9 +1,17 @@
-import requests, json
+"""Quick check of a running server. Set ADMIN_PASSWORD first."""
+import os
+
+import requests
 
 BASE = "http://127.0.0.1:8000"
 
+login = requests.post(f"{BASE}/api/v1/admin/login", json={"email": "admin@local.rag", "password": os.environ["ADMIN_PASSWORD"]})
+login.raise_for_status()
+session = requests.Session()
+session.headers["Authorization"] = f"Bearer {login.json()['token']}"
+
 # 1. Ingest
-r = requests.post(f"{BASE}/api/v1/ingest-text", json={
+r = session.post(f"{BASE}/api/v1/ingest-text", json={
     "text": (
         "ENTERPRISE CLOUD SECURITY DIRECTIVE 2026. "
         "Section 1: VPN Credential Rotation. "
@@ -21,7 +29,7 @@ r = requests.post(f"{BASE}/api/v1/ingest-text", json={
 print("Ingest:", r.status_code, r.json().get("total_chunks"), "chunks")
 
 # 2. Query (normal)
-r = requests.post(f"{BASE}/api/v1/query-verify", json={
+r = session.post(f"{BASE}/api/v1/query-verify", json={
     "query_text": "How often must VPN credentials be rotated?",
     "user_id": "usr_admin_01",
     "org_id": "org_enterprise_01"
@@ -30,7 +38,7 @@ d = r.json()
 print("Normal query ->", d["status"], "| answer:", (d.get("answer") or "")[:120])
 
 # 3. Tampering
-r = requests.post(f"{BASE}/api/v1/query-verify", json={
+r = session.post(f"{BASE}/api/v1/query-verify", json={
     "query_text": "How often must VPN credentials be rotated?",
     "user_id": "usr_admin_01",
     "org_id": "org_enterprise_01",
@@ -39,7 +47,7 @@ r = requests.post(f"{BASE}/api/v1/query-verify", json={
 print("Tampered ->", r.json()["status"])
 
 # 4. Boundary miss
-r = requests.post(f"{BASE}/api/v1/query-verify", json={
+r = session.post(f"{BASE}/api/v1/query-verify", json={
     "query_text": "How often must VPN credentials be rotated?",
     "user_id": "usr_admin_01",
     "org_id": "org_enterprise_01",
@@ -48,7 +56,7 @@ r = requests.post(f"{BASE}/api/v1/query-verify", json={
 print("Boundary miss ->", r.json()["status"])
 
 # 5. Unauthorized
-r = requests.post(f"{BASE}/api/v1/query-verify", json={
+r = session.post(f"{BASE}/api/v1/query-verify", json={
     "query_text": "How often must VPN credentials be rotated?",
     "user_id": "usr_guest_external",
     "org_id": "org_enterprise_01"

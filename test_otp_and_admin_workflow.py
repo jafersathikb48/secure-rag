@@ -140,7 +140,7 @@ def run_tests():
     print(f"  Post-Approval Login Status Code: {post_login_res.status_code}")
     print(f"  Response: {post_login_res.json().get('status')} - {post_login_res.json().get('message')}")
     assert post_login_res.status_code == 200
-    assert post_login_res.json().get("status") == "SUCCESS"
+    assert post_login_res.json().get("status") == "approved"
     assert post_login_res.json().get("token") is not None
 
     print("\n" + "=" * 80)
