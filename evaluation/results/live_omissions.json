@@ -1,0 +1,39 @@
+{
+ "honest": {
+  "status": "SUCCESS",
+  "chunks": 4,
+  "dbv_complete": true,
+  "ms": 95.4
+ },
+ "two-doc tenant honest": {
+  "status": "SUCCESS",
+  "chunks": 14,
+  "dbv_complete": true,
+  "ms": 259.6
+ },
+ "one whole document dropped": {
+  "status": "IVF_BOUNDARY_INCOMPLETENESS",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 45.9
+ },
+ "large tenant chunks": 364,
+ "large honest": {
+  "status": "SUCCESS",
+  "chunks": 364,
+  "dbv_complete": true,
+  "ms": 534.2
+ },
+ "large one chunk dropped": {
+  "status": "IVF_BOUNDARY_INCOMPLETENESS",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 126.2
+ },
+ "cloud returns nothing on any path": {
+  "status": "IVF_BOUNDARY_INCOMPLETENESS",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 140.4
+ }
+}

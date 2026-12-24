@@ -1,0 +1,244 @@
+{
+ "honest": {
+  "status": "SUCCESS",
+  "chunks": 4,
+  "dbv_complete": true,
+  "ms": 97.7
+ },
+ "A1 bit flip": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": true,
+  "ms": 55.2
+ },
+ "A2 proof hash": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 51.2
+ },
+ "A3 sibling": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 43.3
+ },
+ "A4 one cell dropped": {
+  "status": "IVF_BOUNDARY_INCOMPLETENESS",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 60.1
+ },
+ "A4b all but one chunk dropped": {
+  "status": "IVF_BOUNDARY_INCOMPLETENESS",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 52.0
+ },
+ "A4c nothing returned by the exact path": {
+  "status": "SUCCESS",
+  "chunks": 4,
+  "dbv_complete": true,
+  "ms": 84.2
+ },
+ "A4d chunk dropped, cell id relabelled": {
+  "status": "IVF_BOUNDARY_INCOMPLETENESS",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 46.0
+ },
+ "A5 other org": {
+  "status": "ACL_VIOLATION",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 56.3
+ },
+ "A5b pending": {
+  "status": "HTTP 401",
+  "chunks": 0,
+  "ms": 10.5
+ },
+ "A5c approved default_org member": {
+  "status": "ACL_VIOLATION",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 49.2
+ },
+ "A5d platform administrator": {
+  "status": "SUCCESS",
+  "chunks": 4,
+  "dbv_complete": true,
+  "ms": 85.5
+ },
+ "A6 swap ct+nonce": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": true,
+  "ms": 55.7
+ },
+ "A6b copied record": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 55.3
+ },
+ "A6c exact duplicate": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 51.0
+ },
+ "A7 forged proof": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 56.0
+ },
+ "A8 plaintext instead of ciphertext": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": true,
+  "ms": 59.0
+ },
+ "honest_queries": {
+  "n": 33,
+  "not_success": [],
+  "median_ms": 223.1
+ },
+ "after re-ingest": {
+  "status": "SUCCESS",
+  "chunks": 4,
+  "dbv_complete": true,
+  "ms": 154.4
+ },
+ "A9 old version replayed": {
+  "status": "MMR_TAMPERED",
+  "chunks": 0,
+  "dbv_complete": false,
+  "ms": 54.3
+ },
+ "after delete": {
+  "status": "SUCCESS",
+  "chunks": 0,
+  "dbv_complete": true,
+  "ms": 42.0
+ },
+ "ingest after delete": {
+  "status": "SUCCESS",
+  "chunks": 4,
+  "dbv_complete": true,
+  "ms": 67.0
+ },
+ "access": {
+  "query without token": {
+   "expected": 401,
+   "got": 401
+  },
+  "query naming another user": {
+   "expected": 403,
+   "got": 403
+  },
+  "pending account": {
+   "expected": 401,
+   "got": 401
+  },
+  "token signed with the old default secret": {
+   "expected": 401,
+   "got": 401
+  },
+  "old bypass word as administrator": {
+   "expected": 401,
+   "got": 401
+  },
+  "administrator id without token": {
+   "expected": 401,
+   "got": 401
+  },
+  "member calls administrator route": {
+   "expected": 403,
+   "got": 403
+  },
+  "organisation admin calls platform route": {
+   "expected": 403,
+   "got": 403
+  },
+  "organisation admin approves other tenant": {
+   "expected": 403,
+   "got": 403
+  },
+  "ingest as unknown user without token": {
+   "expected": 401,
+   "got": 401
+  },
+  "ingest into another tenant": {
+   "expected": 403,
+   "got": 403
+  },
+  "read documents without token": {
+   "expected": 401,
+   "got": 401
+  },
+  "read documents of another tenant": {
+   "expected": 403,
+   "got": 403
+  },
+  "read one document of another tenant": {
+   "expected": 403,
+   "got": 403
+  },
+  "delete document of another tenant": {
+   "expected": 403,
+   "got": 403
+  },
+  "member deletes the collection": {
+   "expected": 403,
+   "got": 403
+  },
+  "retrieval route, another tenant": {
+   "expected": 403,
+   "got": 403
+  },
+  "conversations of another user": {
+   "expected": 403,
+   "got": 403
+  },
+  "user list without token": {
+   "expected": 401,
+   "got": 401
+  },
+  "OK own documents": {
+   "expected": 200,
+   "got": 200
+  },
+  "OK own conversations": {
+   "expected": 200,
+   "got": 200
+  },
+  "OK own ingestion": {
+   "expected": 200,
+   "got": 200
+  },
+  "OK query after ingestion": {
+   "expected": 200,
+   "got": 200
+  },
+  "OK platform administrator lists users": {
+   "expected": 200,
+   "got": 200
+  },
+  "OK organisation admin lists own pending": {
+   "expected": 200,
+   "got": 200
+  },
+  "OK sign-in page and health": {
+   "expected": 200,
+   "got": 200
+  }
+ },
+ "after access": {
+  "status": "SUCCESS",
+  "chunks": 5,
+  "dbv_complete": true,
+  "ms": 64.5
+ }
+}

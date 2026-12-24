@@ -1,0 +1,64 @@
+{
+ "model": "BAAI/bge-small-en-v1.5",
+ "corpus": {
+  "chunks": 41,
+  "tenants": 8,
+  "per_tenant": {
+   "org_enterprise_01": 14,
+   "org_4": 4,
+   "org_5": 4,
+   "org_6": 3,
+   "org_7": 4,
+   "org_8": 4,
+   "org_9": 4,
+   "org_10": 4
+  }
+ },
+ "t7_queries": 81,
+ "t7": {
+  "bge": {
+   "ordinary": {
+    "R5": 1.0,
+    "P5": 0.2,
+    "MRR": 0.9877,
+    "nDCG5": 0.9909
+   },
+   "score": {
+    "R5": 1.0,
+    "P5": 0.2,
+    "MRR": 0.9877,
+    "nDCG5": 0.9909
+   },
+   "docorder": {
+    "R5": 0.7901,
+    "P5": 0.158,
+    "MRR": 0.4331,
+    "nDCG5": 0.5049
+   },
+   "verified_chunks": 588,
+   "identical_ranking_pct": 100.0
+  },
+  "hashed": {
+   "ordinary": {
+    "R5": 1.0,
+    "P5": 0.2,
+    "MRR": 1.0,
+    "nDCG5": 1.0
+   },
+   "score": {
+    "R5": 1.0,
+    "P5": 0.2,
+    "MRR": 1.0,
+    "nDCG5": 1.0
+   },
+   "docorder": {
+    "R5": 0.7901,
+    "P5": 0.158,
+    "MRR": 0.4331,
+    "nDCG5": 0.5049
+   },
+   "verified_chunks": 588,
+   "identical_ranking_pct": 100.0
+  }
+ }
+}

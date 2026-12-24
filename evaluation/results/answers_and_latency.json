@@ -1,0 +1,75 @@
+{
+ "model": "BAAI/bge-small-en-v1.5",
+ "corpus": {
+  "chunks": 41,
+  "tenants": 8,
+  "per_tenant": {
+   "org_enterprise_01": 14,
+   "org_4": 4,
+   "org_5": 4,
+   "org_6": 3,
+   "org_7": 4,
+   "org_8": 4,
+   "org_9": 4,
+   "org_10": 4
+  }
+ },
+ "t7_queries": 81,
+ "t8": {
+  "ordinary": {
+   "mean": 0.9122,
+   "n": 200
+  },
+  "privacy": {
+   "mean": 0.9122,
+   "n": 200
+  },
+  "identical_answers": 200
+ },
+ "t10": {
+  "ordinary": {
+   "embed": {
+    "mean": 12.6161,
+    "p95": 16.2834
+   },
+   "search": {
+    "mean": 4.3212,
+    "p95": 6.6489
+   },
+   "gates2_4": {
+    "mean": 0.0027,
+    "p95": 0.0036
+   },
+   "synth": {
+    "mean": 21.5032,
+    "p95": 34.5761
+   },
+   "e2e": {
+    "mean": 38.4432,
+    "p95": 55.086
+   }
+  },
+  "privacy": {
+   "embed": {
+    "mean": 12.8557,
+    "p95": 15.6768
+   },
+   "search": {
+    "mean": 4.3764,
+    "p95": 6.8543
+   },
+   "gates2_4": {
+    "mean": 0.447,
+    "p95": 0.6934
+   },
+   "synth": {
+    "mean": 21.5951,
+    "p95": 35.9641
+   },
+   "e2e": {
+    "mean": 39.2743,
+    "p95": 57.0405
+   }
+  }
+ }
+}
