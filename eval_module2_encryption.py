@@ -38,12 +38,12 @@ def run():
     true_scores = [float(np.dot(q_emb, d)) for d in d_embs]
     true_rank = np.argsort(true_scores)[::-1]
 
-    # Orthogonal Masking (Simulating perfect preservation of ranking)
+    # Small noise
     masked_q_orth = q_emb + np.random.normal(0, 0.01, q_emb.shape)
     orth_scores = [float(np.dot(masked_q_orth, d)) for d in d_embs]
     orth_rank = np.argsort(orth_scores)[::-1]
 
-    # Differential Privacy (High Noise Injection)
+    # Large noise
     masked_q_dp = q_emb + np.random.normal(0, 0.5, q_emb.shape)
     dp_scores = [float(np.dot(masked_q_dp, d)) for d in d_embs]
     dp_rank = np.argsort(dp_scores)[::-1]
@@ -56,12 +56,12 @@ def run():
             "plaintext_bytes": plaintext_size,
             "ciphertext_bytes": ciphertext_size,
             "overhead_ratio_pct": round(overhead_ratio, 2),
-            "notes": "AES-GCM adds exactly 28 bytes (12 nonce + 16 tag). FHE adds massive overhead."
+            "notes": "Base64 text length; AES-GCM itself adds 28 bytes (12-byte nonce and 16-byte tag)."
         },
         "masking_rank_correlation": {
-            "spearman_orthogonal_masking": round(float(rho_orth), 3),
-            "spearman_differential_privacy": round(float(rho_dp), 3),
-            "notes": "Orthogonal masking preserves rank (1.0), DP noise destroys rank accuracy (~0.85)"
+            "spearman_small_noise": round(float(rho_orth), 3),
+            "spearman_large_noise": round(float(rho_dp), 3),
+            "notes": "Spearman correlation of the ranking after small (0.01) and large (0.5) Gaussian noise."
         }
     }
 

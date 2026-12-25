@@ -72,14 +72,14 @@ def plot_module2(data):
     ax1.annotate("100x to 1000x size", (labels[1], sizes[1]), textcoords="offset points", xytext=(0,10), ha='center', weight='bold')
     ax1.grid(True, linestyle='--', alpha=0.5)
     
-    # 2. Masking Rank Correlation
+    # 2. Ranking under noise
     mask = data['masking_rank_correlation']
-    labels = ['Orthogonal Masking', 'Differential Privacy\n(Noise Injection)']
-    vals = [mask['spearman_orthogonal_masking'], mask['spearman_differential_privacy']]
+    labels = ['Small noise', 'Large noise']
+    vals = [mask['spearman_small_noise'], mask['spearman_large_noise']]
     
     ax2.plot(labels, vals, marker='s', color='#10b981')
     ax2.set_ylim(0, 1.1)
-    ax2.set_title("Masking Rank Correlation (Spearman's ρ)")
+    ax2.set_title("Ranking under noise (Spearman's ρ)")
     ax2.set_ylabel('Correlation (1.0 = Perfect)')
     ax2.annotate(f"ρ = {vals[0]:.3f}", (labels[0], vals[0]), textcoords="offset points", xytext=(0,10), ha='center', weight='bold')
     ax2.annotate(f"ρ = {vals[1]:.3f}", (labels[1], vals[1]), textcoords="offset points", xytext=(0,10), ha='center', weight='bold')

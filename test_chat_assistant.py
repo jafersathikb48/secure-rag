@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Comprehensive Test Suite: ChatGPT-Like Intelligent Conversational Document Assistant.
+Comprehensive Test Suite: Conversational Document Assistant.
 Validates:
 1. Arbitrary Natural-Language Instruction Following (Simple, Technical, Analogies, Tamil, Thanglish).
 2. Multiple and Combined Instructions (e.g., technical + beginner language + 5 bullets + no intro).
@@ -27,12 +27,12 @@ from core.auth_service import AuthService
 from core.retrieval_router import RetrievalRouter
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("TestChatGPTAssistant")
+logger = logging.getLogger("TestChatAssistant")
 client = TestClient(app)
 
 
-class TestChatGPTDocumentAssistant(unittest.TestCase):
-    """Test suite validating ChatGPT-like document assistance while enforcing zero-trust security."""
+class TestChatDocumentAssistant(unittest.TestCase):
+    """Test suite validating document assistance while enforcing zero-trust security."""
 
     @classmethod
     def setUpClass(cls):
@@ -115,7 +115,7 @@ class TestChatGPTDocumentAssistant(unittest.TestCase):
         logger.info(f"  ✓ Summary generated successfully:\n{data['answer'][:250]}...")
 
     def test_03_conversational_follow_ups_multi_turn(self):
-        """Tests ChatGPT-like multi-turn conversation: Turn 1 -> Turn 2 (Simpler) -> Turn 3 (Tamil)."""
+        """Tests multi-turn conversation: Turn 1 -> Turn 2 (Simpler) -> Turn 3 (Tamil)."""
         logger.info("--- TEST 3: Multi-Turn Conversational Follow-Up Continuity ---")
 
         # Turn 1: Initial Question

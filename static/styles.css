@@ -793,7 +793,7 @@ dialog::backdrop { background-color: rgba(0, 0, 0, 0.6); }
 [data-theme="light"] #answer-content .ans-code { background: rgba(79,70,229,0.1); color: #1d4ed8; }
 [data-theme="light"] #answer-content .ans-quote { color: #475569; background: rgba(79,70,229,0.06); }
 
-/* ── ChatGPT Conversational UI & Markdown Extensions ──────────────── */
+/* ── Conversational UI & Markdown Extensions ──────────────── */
 .chat-thread {
   display: flex;
   flex-direction: column;
@@ -1026,9 +1026,9 @@ dialog::backdrop { background-color: rgba(0, 0, 0, 0.6); }
 }
 
 /* ═══════════════════════════════════════════════════════════════════
-   CHATGPT-LIKE LAYOUT & CONVERSATION SIDEBAR
+   CHAT LAYOUT & CONVERSATION SIDEBAR
    ═══════════════════════════════════════════════════════════════════ */
-.chatgpt-layout {
+.chat-layout {
   display: flex;
   height: calc(100vh - 56px);
   overflow: hidden;
@@ -1592,7 +1592,7 @@ dialog::backdrop { background-color: rgba(0, 0, 0, 0.6); }
 
 
 /* ==========================================================================
-   Comprehensive Light Theme (ChatGPT Aesthetic)
+   Comprehensive Light Theme
    ========================================================================== */
 [data-theme="light"] .chat-sidebar {
   background: #f8fafc;

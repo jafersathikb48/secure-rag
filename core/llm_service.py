@@ -131,7 +131,7 @@ class LLMService:
         intent_meta: Optional[Dict[str, Any]] = None,
     ) -> str:
         """
-        Generate a verified, ChatGPT-grade response based on retrieved, decrypted context chunks.
+        Generate a response based on retrieved, decrypted context chunks.
         Supports multi-turn conversational context, dynamic instruction adherence, and source citations.
         """
         # 1. Normalize and order retrieved texts by document flow
@@ -216,7 +216,7 @@ class LLMService:
             len_req = (intent_meta or {}).get("length_constraint")
             neg_req = "; ".join((intent_meta or {}).get("negative_constraints", []))
 
-            system_prompt = f"""You are an intelligent, conversational, expert AI Document Assistant (similar to ChatGPT) operating inside a secure, zero-trust RAG system.
+            system_prompt = f"""You are an intelligent, conversational, expert AI Document Assistant operating inside a secure, zero-trust RAG system.
 Your mission is to understand user queries, follow complex instructions, and generate clear, accurate, and beautifully structured responses strictly grounded in the provided verified document chunks.
 
 CRITICAL OPERATIONAL DIRECTIVES:

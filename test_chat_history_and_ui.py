@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Comprehensive End-to-End Test Suite:
-ChatGPT-Like Intelligent Secure RAG: History, Conversations, UI & Security Verification.
+Secure RAG chat: History, Conversations, UI & Security Verification.
 
 Validates:
 1. Conversation CRUD & Persistence in SQLite (Create, List, Rename, Delete).
@@ -32,12 +32,12 @@ from core.auth_service import AuthService
 from core.conversation_service import ConversationService
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("TestChatGPTUpgrade")
+logger = logging.getLogger("TestChatHistory")
 client = TestClient(app)
 
 
-class TestChatGPTUpgradeSuite(unittest.TestCase):
-    """End-to-end integration test suite for the upgraded ChatGPT-like Secure RAG."""
+class TestChatHistorySuite(unittest.TestCase):
+    """End-to-end integration test suite for the Secure RAG chat."""
 
     @classmethod
     def setUpClass(cls):

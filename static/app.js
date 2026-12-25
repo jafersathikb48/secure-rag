@@ -30,7 +30,7 @@ try {
 }
 
 /**
- * Unified Asymmetric RAG Verifier - Frontend Dashboard Controller
+ * Secure RAG - Frontend Dashboard Controller
  */
 document.addEventListener('DOMContentLoaded', () => {
 
@@ -1288,7 +1288,7 @@ document.addEventListener('DOMContentLoaded', () => {
     queryInput.value = '';
     queryInput.style.height = 'auto';
 
-    // 2. Build payload with conversation_id & history for ChatGPT-like multi-turn context
+    // 2. Build payload with conversation_id & history for multi-turn context
     const payload = {
       query_text: q,
       user_id: getEffectiveUserId(),
