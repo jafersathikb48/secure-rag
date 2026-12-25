@@ -51,7 +51,6 @@ from core.conversation_service import ConversationService
 
 logger = logging.getLogger("RAGVerifierAPI")
 
-MOCK_ENTERPRISE_ROOT = "mock_cloud_root_hash_from_trusted_source"
 ENTERPRISE_ROOTS: Dict[str, set] = {}
 
 qdrant_repo = QdrantRepository()
@@ -86,7 +85,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Unified Asymmetric RAG Verifier",
+    title="Secure RAG",
     openapi_url="/api/v1/openapi.json",
     lifespan=lifespan
 )
@@ -288,7 +287,7 @@ async def serve_dashboard():
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    return {"status": "ok", "service": "Unified Asymmetric RAG Verifier"}
+    return {"status": "ok", "service": "Secure RAG"}
 
 
 @app.get("/admin", include_in_schema=False)
@@ -1358,11 +1357,27 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             logger.warning(f"Conversation tracking notice: {conv_err}")
         stage_timings["conversation_tracking_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
+        # Gate 1: check access before reading anything from the organization's collection
+        acl_passed = True
+        acl_reason = f"Access granted for user '{payload.user_id}' in tenant '{payload.org_id}'"
+
+        if "unauthorized" in payload.user_id.lower() or payload.user_id.startswith("usr_guest"):
+            acl_passed = False
+            acl_reason = f"Access denied: '{payload.user_id}' is an unauthorized test guest persona."
+        else:
+            is_authz, authz_reason = AuthService.is_user_authorized_for_org(payload.user_id, payload.org_id)
+            if not is_authz:
+                acl_passed = False
+                acl_reason = authz_reason
+                logger.warning(f"Gate 1 ACL block: {authz_reason}")
+
         # Step 0a: Discover available documents in this organization for intent routing (with 60s cache)
         t0 = time.perf_counter()
         now_ts = time.time()
         cached_entry = _DOCS_CACHE.get(payload.org_id)
-        if cached_entry and (now_ts - cached_entry[0] < 60.0):
+        if not acl_passed:
+            available_docs = []
+        elif cached_entry and (now_ts - cached_entry[0] < 60.0):
             available_docs = cached_entry[1]
         else:
             available_docs = []
@@ -1412,19 +1427,6 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
         sub_queries = QueryTransformer.decompose_subqueries(masked_query_text)
         stage_timings["query_transformation_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
-        # Step 0c: LangChain Offline Multi-Query & FlashRank Retrieval
-        t0 = time.perf_counter()
-        langchain_top_chunks = []
-        try:
-            target_col = qdrant_repo.get_collection_name(payload.org_id)
-            langchain_top_chunks = retrieve_optimized_chunks(
-                user_query=payload.query_text,
-                collection_name=target_col,
-            )
-        except Exception as lce:
-            logger.debug(f"LangChain retrieval note: {lce}")
-        stage_timings["langchain_retrieval_ms"] = round((time.perf_counter() - t0) * 1000, 2)
-
         query_enhancements = {
             "expanded_queries": expanded_queries,
             "sub_queries": sub_queries,
@@ -1432,9 +1434,9 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             "langchain_pipeline": {
                 "active": True,
                 "framework": "LangChain",
-                "retriever": "MultiQueryRetriever (Ollama) + FlashRank (ms-marco-TinyBERT)",
-                "top_chunks_count": len(langchain_top_chunks),
-                "top_chunks": langchain_top_chunks,
+                "retriever": "Qdrant vector search + FlashRank (ms-marco-TinyBERT)",
+                "top_chunks_count": 0,
+                "top_chunks": [],
             }
         }
 
@@ -1451,7 +1453,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
         retrieved_docs = qdrant_repo.search_entire_documents(
             org_id=payload.org_id,
             query_vector=query_vector.tolist(),
-        )
+        ) if acl_passed else []
         returned_docs = list(retrieved_docs)  # everything the cloud returned, before any client-side trimming
         # If user asked to summarize a specific/latest document, prioritize its complete sequenced chunks
         if intent_analysis.is_summary and intent_analysis.target_doc_id and retrieved_docs:
@@ -1468,7 +1470,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             other_chunks = [d for d in retrieved_docs if d.get("doc_id") not in intent_analysis.compare_docs]
             if comp_chunks:
                 retrieved_docs = comp_chunks + other_chunks[:10]
-        if not retrieved_docs:
+        if not retrieved_docs and acl_passed:
             retrieved_docs = qdrant_repo.multi_probe_ivf_search(
                 org_id=payload.org_id,
                 query_vector=query_vector.tolist(),
@@ -1500,20 +1502,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             completeness_passed = True
         stage_timings["dbv_boundary_verify_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
-        # Step 5: ACL & MMR Integrity & Decryption
-        acl_passed = True
-        acl_reason = f"Access granted for user '{payload.user_id}' in tenant '{payload.org_id}'"
-
-        if "unauthorized" in payload.user_id.lower() or payload.user_id.startswith("usr_guest"):
-            acl_passed = False
-            acl_reason = f"Access denied: '{payload.user_id}' is an unauthorized test guest persona."
-        else:
-            is_authz, authz_reason = AuthService.is_user_authorized_for_org(payload.user_id, payload.org_id)
-            if not is_authz:
-                acl_passed = False
-                acl_reason = authz_reason
-                logger.warning(f"Gate 1 ACL block: {authz_reason}")
-
+        # Step 5: MMR Integrity & Decryption
         integrity_passed = not payload.simulate_integrity_failure
         integrity_reason = ""
         trusted_docs = {}
@@ -1629,6 +1618,22 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
         if not integrity_passed:
             decrypted_texts = []
             decryption_passed = False
+
+        # Step 5a: FlashRank picks, only after every gate has passed; each pick is checked against the client-held root
+        t0 = time.perf_counter()
+        langchain_top_chunks = []
+        if decrypted_texts:
+            try:
+                langchain_top_chunks = retrieve_optimized_chunks(
+                    user_query=payload.query_text,
+                    collection_name=qdrant_repo.get_collection_name(payload.org_id),
+                )
+            except Exception as lce:
+                logger.debug(f"LangChain retrieval note: {lce}")
+        query_enhancements["langchain_pipeline"].update(
+            top_chunks_count=len(langchain_top_chunks), top_chunks=langchain_top_chunks
+        )
+        stage_timings["langchain_retrieval_ms"] = round((time.perf_counter() - t0) * 1000, 2)
 
         # Step 5b: Hybrid Reranking
         t0 = time.perf_counter()
@@ -1819,6 +1824,10 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             })
         retrieved_documents.sort(key=lambda x: x["relevance_score"], reverse=True)
 
+        # The saved root of the best matching document
+        best_doc = retrieved_documents[0]["doc_id"] if retrieved_documents else None
+        checked_root = next((t.cloud_root for (_, did), t in trusted_docs.items() if did == best_doc), None)
+
         breakdown = {
             "acl": {
                 "passed": acl_passed,
@@ -1829,7 +1838,7 @@ async def query_and_verify_endpoint(payload: QueryPayloadRequest):
             "integrity": {
                 "passed": integrity_passed,
                 "simulated_failure": payload.simulate_integrity_failure,
-                "enterprise_root": MOCK_ENTERPRISE_ROOT if integrity_passed else "HASH MISMATCH!",
+                "enterprise_root": (checked_root or "No documents checked") if integrity_passed else "HASH MISMATCH!",
                 "details": "Two-tier Merkle Mountain Range inclusion proof verified against cloud root" if integrity_passed else "Cryptographic Merkle tree verification failed (tampering detected)."
             },
             "decryption": {

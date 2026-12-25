@@ -304,14 +304,10 @@ class QdrantRepository:
     ) -> List[Dict[str, Any]]:
         collection_name = self.get_collection_name(org_id)
         
-        # Check if collection exists to avoid crash during testing
+        # An organization without documents has no collection yet
         collections = self.client.get_collections().collections
         if not any(c.name == collection_name for c in collections):
-            logger.warning(f"Collection '{collection_name}' not found. Returning mock documents for testing.")
-            return [
-                {"cluster_id": str(c_id), "text": "This is a mock encrypted payload", "score": 0.99}
-                for c_id in required_cluster_ids
-            ]
+            return []
 
         retrieved_docs: List[Dict[str, Any]] = []
         seen_keys = set()
@@ -433,17 +429,14 @@ class QdrantRepository:
         """
         Search and retrieve all document chunks for an organization across the entire document collection.
         Computes exact cosine similarity scores for all chunks when query_vector is provided.
-        Avoids Voronoi coarse-quantizer partitioning loss and guarantees 100% document chunk coverage.
+        Reads the whole collection, so the coverage check can account for every chunk.
         """
         collection_name = self.get_collection_name(org_id)
         
         # Check if collection exists
         collections = self.client.get_collections().collections
         if not any(c.name == collection_name for c in collections):
-            logger.warning(f"Collection '{collection_name}' not found. Returning mock documents for testing.")
-            return [
-                {"cluster_id": "0", "text": "This is a mock encrypted payload", "score": 0.99, "chunk_index": 0}
-            ]
+            return []
 
         # Retrieve all points in the collection (with payload and vectors)
         all_points = []

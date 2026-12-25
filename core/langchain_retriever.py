@@ -1,12 +1,12 @@
 """
 Modular LangChain RAG Retrieval Pipeline.
-Upgraded to BAAI/bge-small-en-v1.5 (384-dimensional) and Groq Llama 3.3 70B / local FlashRank reranking.
+Uses BAAI/bge-small-en-v1.5 (384-dimensional) and local FlashRank reranking.
 
 Implements:
 1. Qdrant Vector Store connection (Docker at localhost:6333).
 2. HuggingFace Embeddings (BAAI/bge-small-en-v1.5, 384-dimensional).
-3. Fast MultiQueryRetriever expansion via Groq (llama-3.3-70b-versatile) or direct base vector retrieval.
-4. Local FlashRank cross-encoder reranking (Top 10 -> Top 3).
+3. Direct vector retrieval, with every candidate checked against the client-held root before it is decrypted.
+4. Local FlashRank cross-encoder reranking (Top 20 -> Top 7).
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 import logging
 import warnings
 from functools import lru_cache
-from typing import Any, List, Optional
+from typing import List
 
 from qdrant_client import QdrantClient
 
@@ -31,7 +31,7 @@ def _get_qdrant_client(qdrant_url: str = "http://localhost:6333") -> QdrantClien
 from langchain_core.embeddings import Embeddings
 
 class LocalEmbeddingAdapter(Embeddings):
-    """Zero-overhead LangChain embedding interface reusing pre-warmed EmbeddingService."""
+    """LangChain embedding interface reusing pre-warmed EmbeddingService."""
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         from core.embedding_service import EmbeddingService
         vecs = EmbeddingService.embed_batch(texts)
@@ -61,91 +61,59 @@ def _get_compressor():
     )
 
 
-def _resolve_document_text(
-    doc: Any,
-    client: Optional[QdrantClient] = None,
-    collection_name: str = "org_1_collection",
-) -> str:
-    """Extract raw plaintext from Document, supporting decrypted payloads if present."""
-    if hasattr(doc, "page_content") and doc.page_content:
-        return doc.page_content.strip()
+def _verified_texts(client: QdrantClient, collection_name: str, point_ids: List[str]) -> List[str]:
+    """
+    Decrypt the given points after checking each one against the client-held root.
+    Returns nothing if any point was changed, so the caller never sees unchecked text.
+    """
+    from config.settings import get_settings
+    from crypto.encryption import decrypt_aes_gcm
+    from crypto.hashing import sha256_hex
+    from verification.trusted_store import TrustedStore
 
-    metadata = getattr(doc, "metadata", {})
-    if isinstance(metadata, dict):
-        if "text" in metadata and metadata["text"]:
-            return str(metadata["text"]).strip()
+    found = {
+        str(p.id): p.payload or {}
+        for p in client.retrieve(collection_name=collection_name, ids=point_ids, with_payload=True)
+    }
+    payloads = [found[i] for i in point_ids if i in found]
+    audit = TrustedStore.audit(collection_name, payloads)
+    if not audit.integrity_ok:
+        logger.warning(f"FlashRank candidates refused: {audit.reason}")
+        return []
 
-        # Prioritize in-memory metadata payload before making HTTP retrieve requests
-        ciphertext = metadata.get("encrypted_content")
-        nonce = metadata.get("nonce")
-        if ciphertext and nonce:
-            try:
-                from crypto.encryption import decrypt_aes_gcm
-                from config.settings import get_settings
-                return decrypt_aes_gcm(
-                    ciphertext,
-                    nonce,
-                    get_settings().DEFAULT_ENCRYPTION_KEY,
-                ).strip()
-            except Exception as e:
-                logger.debug(f"Direct payload decrypt note: {e}")
-
-        point_id = metadata.get("_id")
-        if point_id and client:
-            try:
-                from crypto.encryption import decrypt_aes_gcm
-                from config.settings import get_settings
-
-                pts = client.retrieve(
-                    collection_name=collection_name,
-                    ids=[point_id],
-                    with_payload=True,
-                )
-                if pts and pts[0].payload:
-                    payload = pts[0].payload
-                    if "text" in payload and payload["text"]:
-                        return str(payload["text"]).strip()
-                    ciphertext = payload.get("encrypted_content")
-                    nonce = payload.get("nonce")
-                    if ciphertext and nonce:
-                        return decrypt_aes_gcm(
-                            ciphertext,
-                            nonce,
-                            get_settings().DEFAULT_ENCRYPTION_KEY,
-                        ).strip()
-            except Exception as e:
-                logger.debug(f"Payload extraction note: {e}")
-
-    return str(getattr(doc, "page_content", "")).strip()
+    texts = []
+    for payload in payloads:
+        try:
+            text = decrypt_aes_gcm(
+                payload["encrypted_content"], payload["nonce"], get_settings().DEFAULT_ENCRYPTION_KEY
+            )
+        except Exception as e:
+            logger.warning(f"FlashRank candidates refused: decryption failed ({type(e).__name__})")
+            return []
+        if sha256_hex(text) != payload["chunk_hash"]:
+            logger.warning("FlashRank candidates refused: content hash mismatch")
+            return []
+        texts.append(text.strip())
+    return texts
 
 
 def retrieve_optimized_chunks(
     user_query: str,
     collection_name: str = "org_1_collection",
     qdrant_url: str = "http://localhost:6333",
-    groq_model: str = "llama-3.3-70b-versatile",
 ) -> List[str]:
     """
-    Executes high-accuracy multi-query expansion, Qdrant retrieval, and FlashRank
-    reranking. Returns the raw text of the top 3 chunks.
+    Vector search, a check of every candidate against the client-held root, then FlashRank
+    reranking. Returns the text of up to 7 chunks, or an empty list if any candidate was changed.
 
     Args:
         user_query: The incoming natural language question or search query.
         collection_name: Name of the target Qdrant collection (default: "org_1_collection").
         qdrant_url: URL for the local Qdrant instance.
-        groq_model: Model name for LLM query expansion.
 
     Returns:
-        List of up to 3 raw text strings [chunk1, chunk2, chunk3].
+        List of up to 7 decrypted text strings.
     """
-    try:
-        from langchain.retrievers.multi_query import MultiQueryRetriever
-    except ImportError:
-        try:
-            from langchain_classic.retrievers import MultiQueryRetriever
-        except ImportError:
-            MultiQueryRetriever = None
-
     from langchain_qdrant import QdrantVectorStore
 
     client = _get_qdrant_client(qdrant_url)
@@ -168,24 +136,20 @@ def retrieve_optimized_chunks(
         logger.debug(f"Base vector retriever fallback note: {bre}")
         candidate_docs = []
 
-    # 3. Ensure document page_content is populated before reranking
-    for doc in candidate_docs:
-        if not getattr(doc, "page_content", None):
-            doc.page_content = _resolve_document_text(
-                doc, client=client, collection_name=collection_name
-            )
+    # 3. Replace whatever text the database sent with the checked, decrypted text
+    from langchain_core.documents import Document
 
-    # 4. Local FlashRank Cross-Encoder Reranking (top 10 -> top 3)
-    compressor = _get_compressor()
-    ranked_documents = compressor.compress_documents(
-        documents=candidate_docs,
-        query=user_query,
-    )
-
-    # 5. Extract raw string texts
-    final_chunks = [
-        _resolve_document_text(doc, client=client, collection_name=collection_name)
-        for doc in ranked_documents
+    point_ids = [str(doc.metadata["_id"]) for doc in candidate_docs if doc.metadata.get("_id")]
+    if not point_ids:
+        return []
+    candidate_docs = [
+        Document(page_content=text)
+        for text in _verified_texts(client, collection_name, point_ids)
+        if text
     ]
+    if not candidate_docs:
+        return []
 
-    return [chunk for chunk in final_chunks if chunk][:7]
+    # 4. Local FlashRank Cross-Encoder Reranking (top 20 -> top 7)
+    ranked_documents = _get_compressor().compress_documents(documents=candidate_docs, query=user_query)
+    return [doc.page_content for doc in ranked_documents][:7]
