@@ -1,6 +1,6 @@
 # Secure RAG
 
-[![CI](https://github.com/jafersathikb48/secure-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/jafersathikb48/secure-rag/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE) ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![Qdrant](https://img.shields.io/badge/Qdrant-DC244C?style=flat-square&logo=qdrant&logoColor=white)
+[![CI](https://img.shields.io/github/actions/workflow/status/jafersathikb48/secure-rag/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/jafersathikb48/secure-rag/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE) ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white) ![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white) ![Qdrant](https://img.shields.io/badge/Qdrant-DC244C?style=flat-square&logo=qdrant&logoColor=white)
 
 A document Q&A app that checks what the vector database sends back before using it. Text chunks are encrypted before they're stored, every chunk is tied to a Merkle proof, and each answer goes through five checks: who is asking, whether the chunks were changed, whether the right parts of the index were searched, whether they decrypt, and whether the answer matches its sources.
 
@@ -8,7 +8,7 @@ Many teams hand vector storage to a cloud provider and then have to trust whatev
 
 <img src="docs/images/answer-with-checks.png" alt="Secure RAG answering a question, with the retrieved chunks and the five checks shown under the answer">
 
-## How it works
+## What it does
 
 When a document is added, it's split into chunks and embedded. Each chunk is encrypted with AES-256-GCM and its hash goes into a two-level Merkle Mountain Range: one for each user, and one for the organization built from the user roots. Qdrant stores the ciphertext, the vector and the proof. The app keeps the root and the chunk counts of each document in its own SQLite file.
 
@@ -19,6 +19,8 @@ When someone asks a question, the app runs these checks:
 3. **Coverage:** the app works out which index cells the search had to cover, and compares the number of chunks in each cell with its own record.
 4. **Decryption:** AES-256-GCM rejects changed ciphertext.
 5. **Grounding:** the answer is scored against the retrieved text, and a low score is flagged.
+
+## How it works
 
 ```mermaid
 flowchart TD
