@@ -52,6 +52,8 @@ documentation/     detailed notes on each module
 test_*.py          pytest suite
 ```
 
+The [notes on each part](documentation/README.md) explain the checks, the API and the known limits in more detail.
+
 ## Results
 
 Measured on a small test set, so treat these as a sanity check and not as a benchmark. The raw numbers are in [`evaluation/results`](evaluation/results).
